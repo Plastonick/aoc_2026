@@ -17,7 +17,7 @@ pub fn part_one(input: &str) -> Option<u64> {
 
 pub fn part_two(input: &str) -> Option<u64> {
     // abusing that the input almost certainly contains at least one instance of each color
-    Some((( input.trim().chars().count() * 6 ) - 5) as u64)
+    Some(((input.trim().chars().count() * 6) - 5) as u64)
 }
 
 fn color_to_pos(color: char) -> Option<u64> {
@@ -28,7 +28,7 @@ fn color_to_pos(color: char) -> Option<u64> {
         'g' => Some(3),
         'b' => Some(4),
         'v' => Some(5),
-        _ => None
+        _ => None,
     }
 }
 
