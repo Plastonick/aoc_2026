@@ -10,14 +10,9 @@ pub fn part_two(input: &str) -> Option<u64> {
 
 fn min_segment_length(pattern: &str) -> u64 {
     // naively test each possible segment length from shortest to longest until we get a match
-    for len in 1..pattern.len() {
-        if pattern_satisfies_len(pattern, len) {
-            return len as u64
-        }
-    }
-
-    // the length of the pattern itself is always trivially valid, albeit maximal
-    pattern.len() as u64
+    (1..pattern.len())
+        .find(|len| pattern_satisfies_len(pattern, *len))
+        .unwrap_or(pattern.len()) as u64
 }
 
 fn pattern_satisfies_len(pattern: &str, len: usize) -> bool {
@@ -39,7 +34,7 @@ fn pattern_satisfies_len(pattern: &str, len: usize) -> bool {
                 } else {
                     // do nothing, we match the required character, all is good in the world, continue searching
                 }
-            },
+            }
             // no required character yet, set it!
             None => req_ch[window_index] = Some(ch),
         }
@@ -76,7 +71,11 @@ mod tests {
         ];
 
         for (pattern, expected) in cases {
-            assert_eq!(min_segment_length(pattern), expected, "pattern: {pattern:?}");
+            assert_eq!(
+                min_segment_length(pattern),
+                expected,
+                "pattern: {pattern:?}"
+            );
         }
     }
 }
