@@ -38,7 +38,7 @@ fn pattern_satisfies_len(pattern: &str, len: usize) -> bool {
                     return false;
                 }
             },
-            // no required character,
+            // no required character yet, set it!
             None => req_ch[window_index] = Some(ch),
         }
     }
