@@ -36,6 +36,8 @@ fn pattern_satisfies_len(pattern: &str, len: usize) -> bool {
                 // we've got the wrong required character!
                 if req_ch != ch {
                     return false;
+                } else {
+                    // do nothing, we match the required character, all is good in the world, continue searching
                 }
             },
             // no required character yet, set it!
