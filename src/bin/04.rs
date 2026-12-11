@@ -18,12 +18,7 @@ fn min_segment_length(pattern: &str) -> u64 {
 fn pattern_satisfies_len(pattern: &str, len: usize) -> bool {
     let mut req_ch = vec![None; len];
 
-    for (i, ch) in pattern.chars().enumerate() {
-        // trivially anything, just ignore it
-        if ch == '?' {
-            continue;
-        }
-
+    for (i, ch) in pattern.chars().enumerate().filter(|(_, ch)| ch != &'?') {
         let window_index = i % len;
 
         match req_ch[window_index] {
