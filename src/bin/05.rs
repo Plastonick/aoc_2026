@@ -92,6 +92,7 @@ pub fn part_two(input: &str) -> Option<u64> {
             .filter(|v| v < &10_000) // max 4-digit display
             .collect();
 
+        // break as soon as we're not adding any new values; we've hit a dead-end
         if all_values.len() == prev_len {
             break;
         }
@@ -119,7 +120,7 @@ mod tests {
     #[test]
     fn test_part_two() {
         let result = part_two(&advent_of_code::template::read_file("examples", DAY));
-        assert_eq!(result, None);
+        assert_eq!(result, Some(35332647));
     }
 
     #[test]
