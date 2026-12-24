@@ -136,6 +136,26 @@ fn parse_rules(input: &str) -> Vec<Rule> {
 }
 
 fn merge_runs(a: &Vec<String>, b: &Vec<String>) -> Option<Vec<String>> {
+    // determine if a and b share a run, in any order, and if so create a merged version of it.
+    let matches = a
+        .iter()
+        .enumerate()
+        .filter_map(|(i, el)| {
+            let j = b.iter().position(|x| x == el)?;
+
+            Some((i, j))
+        })
+        .collect::<Vec<_>>();
+
+    if matches.len() < 2 {
+        return None;
+    }
+
+    // either the overlay exactly, e.g. (a, b, c) and (a, b, d) in which case a = d
+    // or they overlay partially, e.g. (a, b, c) and (b, c, d) in which case we have (a, b, c, d) larger run
+
+    dbg!(matches);
+
     None
 }
 
