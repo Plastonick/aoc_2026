@@ -151,7 +151,7 @@ fn merge_runs(a: &Vec<String>, b: &Vec<String>) -> Option<Vec<String>> {
         return None;
     }
 
-    // either the overlay exactly, e.g. (a, b, c) and (a, b, d) in which case a = d
+    // either the overlay exactly, e.g. (a, b, c) and (a, b, d) in which case a = d,
     // or they overlay partially, e.g. (a, b, c) and (b, c, d) in which case we have (a, b, c, d) larger run
 
     dbg!(matches);
