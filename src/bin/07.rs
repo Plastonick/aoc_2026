@@ -1,4 +1,3 @@
-use cached::cached;
 use std::collections::HashMap;
 
 advent_of_code::solution!(7);
@@ -16,8 +15,8 @@ type Vector = (i32, i32);
 
 #[derive(Debug, Clone)]
 enum Rule {
-    At(Vector),
-    From(Vector, String),
+    At(String, Vector),
+    From(String, Vector, String),
     SpacedRun(Vec<String>),
 }
 
@@ -32,28 +31,26 @@ pub fn part_one(input: &str) -> Option<String> {
 
 pub fn part_two(input: &str) -> Option<String> {
     let rules = parse_rules(input);
+    let _v = full_resolve(rules);
 
-    let v = full_resolve(rules);
-
-    dbg!(v);
     None
 }
 
-fn full_resolve(rules: HashMap<String, Rule>) -> HashMap<String, Vector> {
-    let mut rules = rules.into_iter().collect::<Vec<_>>();
+fn full_resolve(rules: Vec<Rule>) -> HashMap<String, Vector> {
+    let mut rules = rules;
     let mut positions = HashMap::new();
     let mut last_rule_cnt = rules.len();
 
     while !rules.is_empty() {
         let mut new_rules = vec![];
 
-        for (target, rule) in rules {
+        for rule in rules {
             match rule {
-                Rule::At(v) => {
+                Rule::At(target, v) => {
                     positions.insert(target, v);
                 }
-                Rule::From(delta, relative_to) => {
-                    if let Some(target_pos) = positions.get(&relative_to) {
+                Rule::From(target, delta, relative_to) => {
+                    if let Some(target_pos) = positions.get(&target) {
                         positions.insert(
                             relative_to,
                             (target_pos.0 - delta.0, target_pos.1 - delta.1),
@@ -62,7 +59,7 @@ fn full_resolve(rules: HashMap<String, Rule>) -> HashMap<String, Vector> {
                         positions
                             .insert(target, (relative_pos.0 + delta.0, relative_pos.1 + delta.1));
                     } else {
-                        new_rules.push((target, Rule::From(delta, relative_to)));
+                        new_rules.push(Rule::From(target, delta, relative_to));
                     }
                 }
                 Rule::SpacedRun(run) => {
@@ -73,7 +70,7 @@ fn full_resolve(rules: HashMap<String, Rule>) -> HashMap<String, Vector> {
                         .collect::<Vec<_>>();
 
                     if known.len() < 2 {
-                        new_rules.push((target, Rule::SpacedRun(run)));
+                        new_rules.push(Rule::SpacedRun(run));
                     } else {
                         let (a, b) = (known[0], known[1]);
                         let gaps_between = (a.0 as i32) - (b.0 as i32);
@@ -82,9 +79,15 @@ fn full_resolve(rules: HashMap<String, Rule>) -> HashMap<String, Vector> {
                             (a.2.1 - b.2.1) / gaps_between,
                         );
 
-                        let first_pos = (a.2.0 - run_gap.0 * a.0 as i32, a.2.1 - run_gap.1 * a.0 as i32);
+                        let first_pos = (
+                            a.2.0 - run_gap.0 * a.0 as i32,
+                            a.2.1 - run_gap.1 * a.0 as i32,
+                        );
                         for (i, tag) in run.iter().enumerate() {
-                            let pos = (first_pos.0 + run_gap.0 * i as i32, first_pos.1 + run_gap.1 * i as i32);
+                            let pos = (
+                                first_pos.0 + run_gap.0 * i as i32,
+                                first_pos.1 + run_gap.1 * i as i32,
+                            );
 
                             positions.insert(tag.to_owned(), pos);
                         }
@@ -94,7 +97,7 @@ fn full_resolve(rules: HashMap<String, Rule>) -> HashMap<String, Vector> {
         }
 
         if last_rule_cnt == new_rules.len() {
-            dbg!(&new_rules);
+            // dbg!(&new_rules);
             break;
         }
 
@@ -105,18 +108,38 @@ fn full_resolve(rules: HashMap<String, Rule>) -> HashMap<String, Vector> {
     positions
 }
 
-fn parse_rules(input: &str) -> HashMap<String, Rule> {
-    let rules = input
-        .lines()
-        .map(parse_line)
-        .collect::<HashMap<String, Rule>>();
+fn parse_rules(input: &str) -> Vec<Rule> {
+    let lines = input.lines();
+    let mut rules = vec![];
 
-    // find pairs of SpacedRun rules that share
+    for line in lines {
+        let rule = parse_line(line);
+        match rule {
+            Rule::SpacedRun(run) => {
+                // merge into existing rules that are SpacedRun and share contiguous pairs
+                rules.push(Rule::SpacedRun(
+                    rules
+                        .iter()
+                        .find_map(|r| match r {
+                            Rule::SpacedRun(other_run) => merge_runs(&run, other_run),
+                            _ => None,
+                        })
+                        .unwrap_or(run),
+                ));
+                // or just add to rules
+            }
+            _ => rules.push(rule),
+        }
+    }
 
     rules
 }
 
-fn parse_line(line: &str) -> (String, Rule) {
+fn merge_runs(a: &Vec<String>, b: &Vec<String>) -> Option<Vec<String>> {
+    None
+}
+
+fn parse_line(line: &str) -> Rule {
     parse_at(line)
         .or(parse_from(line))
         .or(parse_between(line))
@@ -124,34 +147,31 @@ fn parse_line(line: &str) -> (String, Rule) {
 }
 
 // X is at 123,456
-fn parse_at(line: &str) -> Option<(String, Rule)> {
+fn parse_at(line: &str) -> Option<Rule> {
     line.split_once(" is at ").map(|(left, right)| {
         let (x, y) = parse_vec(right);
 
-        (left.to_string(), Rule::At((x, y)))
+        Rule::At(left.to_string(), (x, y))
     })
 }
 
 // Y is -2,+8 from X
-fn parse_from(line: &str) -> Option<(String, Rule)> {
+fn parse_from(line: &str) -> Option<Rule> {
     line.split_once(" from ").map(|(left, right)| {
         let (tag, delta) = left.split_once(" is ").unwrap();
 
         let (x, y) = parse_vec(delta);
 
-        (tag.to_string(), Rule::From((x, y), right.to_string()))
+        Rule::From(tag.to_string(), (x, y), right.to_string())
     })
 }
 
 // Z is between X and Y
-fn parse_between(line: &str) -> Option<(String, Rule)> {
+fn parse_between(line: &str) -> Option<Rule> {
     line.split_once(" is between ").map(|(tag, right)| {
         let (left, right) = right.split_once(" and ").unwrap();
 
-        (
-            tag.to_string(),
-            Rule::SpacedRun(vec![left.to_string(), tag.to_string(), right.to_string()]),
-        )
+        Rule::SpacedRun(vec![left.to_string(), tag.to_string(), right.to_string()])
     })
 }
 

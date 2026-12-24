@@ -1,4 +1,3 @@
-use advent_of_code::{rotate_clockwise, transpose};
 use std::collections::HashMap;
 
 advent_of_code::solution!(6);
