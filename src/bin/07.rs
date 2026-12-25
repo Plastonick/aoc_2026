@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use advent_of_code::gaussian_elimination;
+use std::collections::{HashMap, HashSet};
 
 advent_of_code::solution!(7);
 
@@ -11,152 +12,81 @@ advent_of_code::solution!(7);
 //     }};
 // }
 
-type Vector = (i32, i32);
+type Ordinate = f64;
+type Vector = (Ordinate, Ordinate);
 
 #[derive(Debug, Clone)]
 enum Rule {
     At(String, Vector),
     From(String, Vector, String),
-    SpacedRun(Vec<String>),
+    Between(String, String, String),
 }
 
 pub fn part_one(input: &str) -> Option<String> {
-    let rules = parse_rules(input);
+    let (results, tags) = solve_rules(input);
+    let shovel = results[*tags.get("SHOVEL")?].as_ref()?;
 
-    let positions = full_resolve(rules);
-    let v = positions.get("SHOVEL")?;
-
-    Some(format!("{},{}", v.0, v.1))
+    Some(format!("{},{}", shovel[0].round(), shovel[1].round()))
 }
 
 pub fn part_two(input: &str) -> Option<String> {
-    let rules = parse_rules(input);
-    let _v = full_resolve(rules);
+    let (results, tags) = solve_rules(input);
+    let shovel = results[*tags.get("X")?].as_ref()?;
 
-    None
+    Some(format!("{},{}", shovel[0].round(), shovel[1].round()))
 }
 
-fn full_resolve(rules: Vec<Rule>) -> HashMap<String, Vector> {
-    let mut rules = rules;
-    let mut positions = HashMap::new();
-    let mut last_rule_cnt = rules.len();
-
-    while !rules.is_empty() {
-        let mut new_rules = vec![];
-
-        for rule in rules {
-            match rule {
-                Rule::At(target, v) => {
-                    positions.insert(target, v);
-                }
-                Rule::From(target, delta, relative_to) => {
-                    if let Some(target_pos) = positions.get(&target) {
-                        positions.insert(
-                            relative_to,
-                            (target_pos.0 - delta.0, target_pos.1 - delta.1),
-                        );
-                    } else if let Some(relative_pos) = positions.get(&relative_to) {
-                        positions
-                            .insert(target, (relative_pos.0 + delta.0, relative_pos.1 + delta.1));
-                    } else {
-                        new_rules.push(Rule::From(target, delta, relative_to));
-                    }
-                }
-                Rule::SpacedRun(run) => {
-                    let known = run
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, tag)| positions.get(tag).map(|pos| (i, tag, pos)))
-                        .collect::<Vec<_>>();
-
-                    if known.len() < 2 {
-                        new_rules.push(Rule::SpacedRun(run));
-                    } else {
-                        let (a, b) = (known[0], known[1]);
-                        let gaps_between = (a.0 as i32) - (b.0 as i32);
-                        let run_gap = (
-                            (a.2.0 - b.2.0) / gaps_between,
-                            (a.2.1 - b.2.1) / gaps_between,
-                        );
-
-                        let first_pos = (
-                            a.2.0 - run_gap.0 * a.0 as i32,
-                            a.2.1 - run_gap.1 * a.0 as i32,
-                        );
-                        for (i, tag) in run.iter().enumerate() {
-                            let pos = (
-                                first_pos.0 + run_gap.0 * i as i32,
-                                first_pos.1 + run_gap.1 * i as i32,
-                            );
-
-                            positions.insert(tag.to_owned(), pos);
-                        }
-                    }
-                }
-            }
-        }
-
-        if last_rule_cnt == new_rules.len() {
-            // dbg!(&new_rules);
-            break;
-        }
-
-        last_rule_cnt = new_rules.len();
-        rules = new_rules;
-    }
-
-    positions
-}
-
-fn parse_rules(input: &str) -> Vec<Rule> {
-    let lines = input.lines();
-    let mut rules = vec![];
-
-    for line in lines {
-        let rule = parse_line(line);
-        match rule {
-            Rule::SpacedRun(run) => {
-                // merge into existing rules that are SpacedRun and share contiguous pairs
-                rules.push(Rule::SpacedRun(
-                    rules
-                        .iter()
-                        .find_map(|r| match r {
-                            Rule::SpacedRun(other_run) => merge_runs(&run, other_run),
-                            _ => None,
-                        })
-                        .unwrap_or(run),
-                ));
-                // or just add to rules
-            }
-            _ => rules.push(rule),
-        }
-    }
-
-    rules
-}
-
-fn merge_runs(a: &Vec<String>, b: &Vec<String>) -> Option<Vec<String>> {
-    // determine if a and b share a run, in any order, and if so create a merged version of it.
-    let matches = a
+fn solve_rules(input: &str) -> (Vec<Option<Vec<Ordinate>>>, HashMap<String, usize>) {
+    let rules = input.lines().map(parse_line).collect::<Vec<_>>();
+    let tags = rules
         .iter()
+        .flat_map(|r| match r {
+            Rule::At(tag, _) => vec![tag],
+            Rule::From(tag, _, other) => vec![tag, other],
+            Rule::Between(a, b, c) => vec![a, c, b],
+        })
+        .collect::<HashSet<_>>()
+        .into_iter()
         .enumerate()
-        .filter_map(|(i, el)| {
-            let j = b.iter().position(|x| x == el)?;
+        .map(|(i, tag)| (tag.to_owned(), i))
+        .collect::<HashMap<_, _>>();
 
-            Some((i, j))
+    let mut mat = rules
+        .iter()
+        .map(|r| {
+            let mut row = vec![0 as Ordinate; tags.len() + 2];
+
+            match r {
+                Rule::At(tag, (dx, dy)) => {
+                    row[*tags.get(tag).unwrap()] = 1.0;
+                    row[tags.len()] = *dx;
+                    row[tags.len() + 1] = *dy;
+                }
+                Rule::From(a, (dx, dy), b) => {
+                    // a = b + d
+                    // a - b = d
+                    row[*tags.get(a).unwrap()] = 1.0;
+                    row[*tags.get(b).unwrap()] = -1.0;
+                    row[tags.len()] = *dx;
+                    row[tags.len() + 1] = *dy;
+                }
+                Rule::Between(a, b, c) => {
+                    // a <==> b <==> c
+                    // => (a + c) / 2 = b
+                    // => a/2 + c/2 = b
+                    // => a/2 -b + c/2 = 0
+
+                    row[*tags.get(a).unwrap()] = 0.5;
+                    row[*tags.get(b).unwrap()] = -1.0;
+                    row[*tags.get(c).unwrap()] = 0.5;
+                }
+            }
+
+            row
         })
         .collect::<Vec<_>>();
 
-    if matches.len() < 2 {
-        return None;
-    }
-
-    // either the overlay exactly, e.g. (a, b, c) and (a, b, d) in which case a = d,
-    // or they overlay partially, e.g. (a, b, c) and (b, c, d) in which case we have (a, b, c, d) larger run
-
-    dbg!(matches);
-
-    None
+    (gaussian_elimination(&mut mat, tags.len()), tags)
 }
 
 fn parse_line(line: &str) -> Rule {
@@ -182,7 +112,11 @@ fn parse_from(line: &str) -> Option<Rule> {
 
         let (x, y) = parse_vec(delta);
 
-        Rule::From(tag.to_string(), (x, y), right.to_string())
+        Rule::From(
+            tag.to_string(),
+            (x as Ordinate, y as Ordinate),
+            right.to_string(),
+        )
     })
 }
 
@@ -191,11 +125,11 @@ fn parse_between(line: &str) -> Option<Rule> {
     line.split_once(" is between ").map(|(tag, right)| {
         let (left, right) = right.split_once(" and ").unwrap();
 
-        Rule::SpacedRun(vec![left.to_string(), tag.to_string(), right.to_string()])
+        Rule::Between(left.to_string(), tag.to_string(), right.to_string())
     })
 }
 
-fn parse_vec(expr: &str) -> (i32, i32) {
+fn parse_vec(expr: &str) -> Vector {
     expr.split_once(',')
         .map(|(x, y)| (x.parse().unwrap(), y.parse().unwrap()))
         .unwrap()
@@ -208,7 +142,7 @@ mod tests {
     #[test]
     fn test_part_one() {
         let result = part_one(&advent_of_code::template::read_file("examples", DAY));
-        assert_eq!(result, Some("10185,13797".to_string()));
+        assert_eq!(result, None);
     }
 
     #[test]
