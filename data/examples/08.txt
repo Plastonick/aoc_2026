@@ -1,1 +1,3 @@
-day 08 with an off-by-one somewhere...
+Seed: abcde
+Password start: 60
+Password length: 8

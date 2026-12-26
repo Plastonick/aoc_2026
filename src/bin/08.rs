@@ -28,8 +28,7 @@ pub fn part_two(input: &str) -> Option<String> {
         .collect::<String>()
         .parse::<i64>()
         .unwrap()
-        + 100_000_000_000_000;
-    // + 100_000_000;
+        + 100000000000000;
     let length = lines[2]
         .chars()
         .skip("Password length: ".len())
@@ -38,7 +37,7 @@ pub fn part_two(input: &str) -> Option<String> {
         .unwrap();
 
     let result = (0..length)
-        .map(|i| elf_encryption_char(&seed, start + i - 1))
+        .map(|i| elf_encryption_char(&seed, start + i))
         .collect::<String>();
 
     Some(result)
@@ -56,12 +55,26 @@ fn elf_encryption_char(seed: &str, char_index: i64) -> char {
     // which step (n) in the elf_encryption did `char_index` get placed?
     let step_n = triangle_n_inverted(extra_chars as f64);
 
+    // placed on step 'n', which took characters from `n-1`..=`2n-1`
+
     // and of stage n, when was this placed (first, second, etc.)
-    let placed_at = extra_chars - triangle_n(step_n - 1) + 1;
+    let placed_at = extra_chars - triangle_n(step_n - 1);
     println!(
-        "checking char {char_index}. Placed on step {step_n} and placed at {placed_at} after start of {step_n}th triangular number {}",
+        "checking char {char_index} ({}). Placed on step {step_n} and placed at {placed_at} after start of {step_n}th triangular number {}",
+        if char_index < 1000 {
+            elf_encryption(&seed, char_index.try_into().unwrap(), 1)
+        } else {
+            "?".to_string()
+        },
         triangle_n(step_n),
     );
+
+    // Step 3:
+    // abcdeacb
+    //   ^^^   vvv
+    // abcdeacbedc
+    // 123456789
+    //      <-----
 
     // the characters are placed in reverse order, so count back
     elf_encryption_char(seed, (step_n * 2) - placed_at)
@@ -128,9 +141,10 @@ mod tests {
 
     #[test]
     fn test_single_char() {
-        let result = elf_encryption_char("abcde", 60 - 1);
+        let result = elf_encryption_char("abcde", 60);
 
-        assert_eq!(result, 'd');
+        assert_eq!(result, ' ');
+        // assert_eq!(result, 'd');
     }
 
     #[test]
