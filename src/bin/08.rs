@@ -30,6 +30,7 @@ fn parse_input(input: &str) -> (String, i64, i64) {
         .collect::<String>()
         .parse::<_>()
         .unwrap();
+
     (seed, start, length)
 }
 
