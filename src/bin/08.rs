@@ -36,11 +36,11 @@ fn parse_input(input: &str) -> (String, i64, i64) {
 
 fn encrypt_string(seed: &String, start: i64, length: i64) -> String {
     (start..start + length)
-        .map(|i| encryption_char(&seed, i))
+        .map(|i| de_encrypt_index(&seed, i))
         .collect::<String>()
 }
 
-fn encryption_char(seed: &str, char_index: i64) -> char {
+fn de_encrypt_index(seed: &str, char_index: i64) -> char {
     if (char_index as usize) <= seed.len() {
         return seed.as_bytes()[char_index as usize - 1] as char;
     }
@@ -56,7 +56,7 @@ fn encryption_char(seed: &str, char_index: i64) -> char {
     let placed_at = extra_chars - triangle_n(step_n - 1);
 
     // the characters are placed in reverse order, so count back
-    encryption_char(seed, (step_n * 2) - placed_at)
+    de_encrypt_index(seed, (step_n * 2) - placed_at)
 }
 
 // computes the n for which nth triangular number the given number falls in
@@ -91,7 +91,7 @@ mod tests {
     fn test_per_char() {
         let start_at = 100_000_000_000_060;
         let result = (0..8)
-            .map(|i| encryption_char("abcde", start_at + i))
+            .map(|i| de_encrypt_index("abcde", start_at + i))
             .collect::<String>();
 
         assert_eq!(result, "edebcaac".to_string());
@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn test_single_char() {
-        let result = encryption_char("abcde", 60);
+        let result = de_encrypt_index("abcde", 60);
 
         assert_eq!(result, 'd');
     }
