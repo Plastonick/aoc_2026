@@ -38,41 +38,37 @@ pub fn part_two(input: &str) -> Option<String> {
         .unwrap();
 
     let result = (0..length)
-        .map(|i| elf_encryption_char(&seed, start + i))
+        .map(|i| elf_encryption_char(&seed, start + i - 1))
         .collect::<String>();
 
     Some(result)
 }
 
 fn elf_encryption_char(seed: &str, char_index: i64) -> char {
-    // println!("checking char {char_index}");
-
-    let covering = elf_encryption(seed, 1, 100);
-    let mut char_index = char_index;
-
-    while (char_index as usize) >= covering.len() {
-        let extra_char_index = char_index - seed.len() as i64;
-        let step_n = triangle_inv(extra_char_index as f64);
-
-        let remainder = extra_char_index - triangle_n(step_n - 1);
-        // println!(
-        //     "char_index:{char_index} {step_n} stages and {} nth triangular with remainder {}",
-        //     triangle_n(step_n),
-        //     remainder
-        // );
-
-        char_index = (step_n * 2) - remainder;
+    if (char_index as usize) < seed.len() {
+        println!("returning char {char_index}");
+        return seed.as_bytes()[char_index as usize] as char;
     }
 
-    covering.as_bytes()[char_index as usize] as char
+    // ignoring the seed, the length of the password will be a triangular number
+    let extra_chars = char_index - seed.len() as i64;
 
-    //        v
-    // aaaaaabbbbbb
-    //     ^
+    // which step (n) in the elf_encryption did `char_index` get placed?
+    let step_n = triangle_n_inverted(extra_chars as f64);
+
+    // and of stage n, when was this placed (first, second, etc.)
+    let placed_at = extra_chars - triangle_n(step_n - 1) + 1;
+    println!(
+        "checking char {char_index}. Placed on step {step_n} and placed at {placed_at} after start of {step_n}th triangular number {}",
+        triangle_n(step_n),
+    );
+
+    // the characters are placed in reverse order, so count back
+    elf_encryption_char(seed, (step_n * 2) - placed_at)
 }
 
 // computes the n for which nth triangular number the given number falls in
-fn triangle_inv(total: f64) -> i64 {
+fn triangle_n_inverted(total: f64) -> i64 {
     // (-b ± (b^2 - 4ac)^0.5) / 2a
 
     (-0.5 + ((0.25) + 2.0 * total).sqrt()).ceil() as i64
@@ -132,19 +128,18 @@ mod tests {
 
     #[test]
     fn test_single_char() {
-        let start_at = 100_000_000_000_060;
-        let result = elf_encryption_char("abcde", start_at);
+        let result = elf_encryption_char("abcde", 60 - 1);
 
-        assert_eq!(result, 'e');
+        assert_eq!(result, 'd');
     }
 
     #[test]
     fn test_triangle_inv() {
         // check test_triangle_inv rounds the way I'd expect!
-        assert_eq!(triangle_inv(2.0), 2);
-        assert_eq!(triangle_inv(3.0), 2);
-        assert_eq!(triangle_inv(4.0), 3);
-        assert_eq!(triangle_inv(6.0), 3);
-        assert_eq!(triangle_inv(7.0), 4);
+        assert_eq!(triangle_n_inverted(2.0), 2);
+        assert_eq!(triangle_n_inverted(3.0), 2);
+        assert_eq!(triangle_n_inverted(4.0), 3);
+        assert_eq!(triangle_n_inverted(6.0), 3);
+        assert_eq!(triangle_n_inverted(7.0), 4);
     }
 }
