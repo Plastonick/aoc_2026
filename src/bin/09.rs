@@ -1,35 +1,25 @@
-use crate::Tile::Vert;
 use std::collections::HashMap;
 
 advent_of_code::solution!(9);
 
 type Position = (i32, i32);
+type Board = HashMap<Position, Tile>;
+
+/// Each direction gets its own bit, so a set of them fits in one number.
+const DIRECTIONS: [(u8, Position); 4] = [
+    (0b0001, (-1, 0)), // up
+    (0b0010, (1, 0)),  // down
+    (0b0100, (0, -1)), // left
+    (0b1000, (0, 1)),  // right
+];
 
 pub fn part_one(input: &str) -> Option<u64> {
-    let mut map = parse_map(input);
-    let mut mutated = true;
+    let cost = repair(parse_map(input))
+        .iter()
+        .map(|(pos, tile)| cost_factor(pos) * tile.print_cost())
+        .sum();
 
-    while mutated {
-        // reset for loop
-        mutated = false;
-        let view_map = map.clone();
-
-        map = map
-            .into_iter()
-            .map(|(pos, curr_tile)| {
-                force_type(&view_map, &pos).map_or((pos, curr_tile), |new_tile| {
-                    mutated = true;
-                    (pos, new_tile)
-                })
-            })
-            .collect::<HashMap<_, _>>()
-    }
-
-    Some(
-        map.iter()
-            .map(|(k, v)| cost_factor(k) * v.print_cost())
-            .sum(),
-    )
+    Some(cost)
 }
 
 // F-7#F7
@@ -40,25 +30,7 @@ pub fn part_one(input: &str) -> Option<u64> {
 // L-J#LJ
 
 pub fn part_two(input: &str) -> Option<u64> {
-    let mut map = parse_map(input);
-
-    let mut mutated = true;
-
-    while mutated {
-        // reset for loop
-        mutated = false;
-        let view_map = map.clone();
-
-        map = map
-            .into_iter()
-            .map(|(pos, curr_tile)| {
-                force_type(&view_map, &pos).map_or((pos, curr_tile), |new_tile| {
-                    mutated = true;
-                    (pos, new_tile)
-                })
-            })
-            .collect::<HashMap<_, _>>()
-    }
+    let map = repair(parse_map(input));
 
     // need to make a single continuous loop, in theory there should only be one?
     // just do BFS? Probably fine...
@@ -67,71 +39,57 @@ pub fn part_two(input: &str) -> Option<u64> {
     None
 }
 
-fn force_type(map: &HashMap<Position, Tile>, pos: &Position) -> Option<Tile> {
-    if map.get(pos)?.is_known() {
-        return None;
-    }
+/// Fills in damaged traces until nothing more can be deduced.
+///
+/// Each deduction can unlock its neighbours, so one pass isn't enough.
+fn repair(mut map: Board) -> Board {
+    loop {
+        let forced: Vec<_> = map
+            .iter()
+            .filter(|(_, tile)| !tile.is_known())
+            .filter_map(|(&pos, _)| Some((pos, force_type(&map, pos)?)))
+            .collect();
 
-    // up, down, left, right
-    //  1,    2,    4,     8
-    let feeding_in = [(-1, 0), (1, 0), (0, -1), (0, 1)]
-        .iter()
-        .enumerate()
-        .map(|(i, d)| {
-            let p = (pos.0 + d.0, pos.1 + d.1);
+        if forced.is_empty() {
+            return map;
+        }
 
-            let (decisive, can_come_from) = map.get(&p).unwrap_or(&Tile::Wall).can_come_from(&d);
-            (
-                decisive,
-                if can_come_from {
-                    (0..i).fold(1, |acc, _| acc * 2)
-                } else {
-                    0
-                },
-            )
-        })
-        .collect::<Vec<(bool, u8)>>();
-
-    // if there are two that necessarily feed into this, then only consider them
-    let must_be_decisive = feeding_in.iter().filter(|(decisive, _)| *decisive).count() >= 2;
-
-    let neighbour_val = feeding_in
-        .iter()
-        .filter_map(|(decisive, val)| {
-            if !must_be_decisive || *decisive {
-                Some(val)
-            } else {
-                None
-            }
-        })
-        .sum();
-
-    match neighbour_val {
-        3 => Some(Tile::Vert),
-        5 => Some(Tile::UpLeft),
-        9 => Some(Tile::UpRight),
-        6 => Some(Tile::DownLeft),
-        10 => Some(Tile::DownRight),
-        12 => Some(Tile::Horz),
-        _ => None,
+        map.extend(forced);
     }
 }
 
-// without decisive logic
-// F.7#F7
-// L.....
-// F..JF.
-// L..7..
-// F.....
-// L.J#LJ
+fn force_type(map: &Board, (row, col): Position) -> Option<Tile> {
+    let (decisive, possible) =
+        DIRECTIONS
+            .iter()
+            .fold((0, 0), |(decisive, possible), (bit, (dr, dc))| {
+                match map.get(&(row + dr, col + dc)).unwrap_or(&Tile::Wall) {
+                    Tile::Empty => (decisive, possible | bit),
+                    tile if tile.neighbours().contains(&(-dr, -dc)) => {
+                        (decisive | bit, possible | bit)
+                    }
+                    _ => (decisive, possible),
+                }
+            });
 
-// with decisive logic
-// F-7#F7
-// L.....
-// F...F.
-// L..7..
-// F.....
-// L-J#LJ
+    // A trace only has two ends, so once two neighbours definitely feed into
+    // this one, the merely possible ones can be ignored.
+    let feeding_in = if decisive.count_ones() >= 2 {
+        decisive
+    } else {
+        possible
+    };
+
+    match feeding_in {
+        0b0011 => Some(Tile::Vert),
+        0b1100 => Some(Tile::Horz),
+        0b0101 => Some(Tile::UpLeft),
+        0b1001 => Some(Tile::UpRight),
+        0b0110 => Some(Tile::DownLeft),
+        0b1010 => Some(Tile::DownRight),
+        _ => None,
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 enum Tile {
@@ -147,10 +105,7 @@ enum Tile {
 
 impl Tile {
     fn is_known(&self) -> bool {
-        match self {
-            Tile::Empty => false,
-            _ => true,
-        }
+        !matches!(self, Tile::Empty)
     }
 
     fn as_char(&self) -> char {
@@ -178,47 +133,21 @@ impl Tile {
         }
     }
 
-    fn can_come_from(&self, from: &Position) -> (bool, bool) {
-        let can_come_from = self.comes_from(from);
+    fn neighbours(&self) -> &'static [Position] {
+        const UP: Position = (-1, 0);
+        const DOWN: Position = (1, 0);
+        const LEFT: Position = (0, -1);
+        const RIGHT: Position = (0, 1);
 
         match self {
-            Tile::Empty => (false, true),
-            _ => (can_come_from, self.comes_from(from)),
-        }
-    }
-
-    fn comes_from(&self, from: &Position) -> bool {
-        let left = &(0, -1);
-        let right = &(0, 1);
-        let up = &(-1, 0);
-        let down = &(1, 0);
-
-        match self {
-            Tile::Vert => from == up || from == down,
-            Tile::Horz => from == left || from == right,
-            Tile::UpLeft => from == down || from == right,
-            Tile::UpRight => from == down || from == left,
-            Tile::DownLeft => from == up || from == right,
-            Tile::DownRight => from == up || from == left,
-            _ => false,
-        }
-    }
-
-    fn neighbours(&self) -> Vec<Position> {
-        let left = (0, -1);
-        let right = (0, 1);
-        let up = (-1, 0);
-        let down = (1, 0);
-
-        match self {
-            Tile::Vert => vec![up, down],
-            Tile::Horz => vec![left, right],
-            Tile::UpLeft => vec![up, left],
-            Tile::UpRight => vec![up, right],
-            Tile::DownLeft => vec![down, left],
-            Tile::DownRight => vec![down, right],
-            Tile::Empty => vec![up, down, left, right], // can feasibly reach any
-            _ => vec![],
+            Tile::Vert => &[UP, DOWN],
+            Tile::Horz => &[LEFT, RIGHT],
+            Tile::UpLeft => &[UP, LEFT],
+            Tile::UpRight => &[UP, RIGHT],
+            Tile::DownLeft => &[DOWN, LEFT],
+            Tile::DownRight => &[DOWN, RIGHT],
+            Tile::Empty => &[UP, DOWN, LEFT, RIGHT], // can feasibly reach any
+            Tile::Wall => &[],
         }
     }
 
@@ -235,15 +164,8 @@ fn cost_factor(pos: &Position) -> u64 {
     (1 + pos.0 + pos.1 * 1000) as u64
 }
 
-// | takes 2 microseconds to print.
-// - takes 3 microseconds to print.
-// F takes 5 microseconds to print.
-// 7 takes 7 microseconds to print.
-// L takes 11 microseconds to print.
-// J takes 13 microseconds to print.
-
-fn parse_map(input: &str) -> HashMap<Position, Tile> {
-    let map = input
+fn parse_map(input: &str) -> Board {
+    input
         .lines()
         .enumerate()
         .flat_map(|(r, row)| {
@@ -261,9 +183,7 @@ fn parse_map(input: &str) -> HashMap<Position, Tile> {
                 .map(|t| ((r as i32, c as i32), t))
             })
         })
-        .collect::<HashMap<_, _>>();
-
-    map
+        .collect()
 }
 
 #[cfg(test)]
@@ -274,6 +194,28 @@ mod tests {
     fn test_part_one() {
         let result = part_one(&advent_of_code::template::read_file("examples", DAY));
         assert_eq!(result, Some(290521));
+    }
+
+    #[test]
+    fn test_part_one_undamaged() {
+        assert_eq!(part_one("F-7\n|#|\nL-J"), Some(50104));
+    }
+
+    #[test]
+    fn test_part_one_larger() {
+        let input = "\
+..........
+.|.F..|...
+..|....-..
+...L.F-..J
+L...#...-.
+.....-...|
+..7#L..|..
+|.........
+..||..-.-.
+..........";
+
+        assert_eq!(part_one(input), Some(1853455));
     }
 
     #[test]
