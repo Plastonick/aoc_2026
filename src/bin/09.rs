@@ -39,7 +39,31 @@ pub fn part_one(input: &str) -> Option<u64> {
 // F.....
 // L-J#LJ
 
-pub fn part_two(_input: &str) -> Option<u64> {
+pub fn part_two(input: &str) -> Option<u64> {
+    let mut map = parse_map(input);
+
+    let mut mutated = true;
+
+    while mutated {
+        // reset for loop
+        mutated = false;
+        let view_map = map.clone();
+
+        map = map
+            .into_iter()
+            .map(|(pos, curr_tile)| {
+                force_type(&view_map, &pos).map_or((pos, curr_tile), |new_tile| {
+                    mutated = true;
+                    (pos, new_tile)
+                })
+            })
+            .collect::<HashMap<_, _>>()
+    }
+
+    // need to make a single continuous loop, in theory there should only be one?
+    // just do BFS? Probably fine...
+    // start at (0, 0) and keep going until we're back to (0, 0) again and the path.len == map.len
+
     None
 }
 
@@ -223,20 +247,18 @@ fn parse_map(input: &str) -> HashMap<Position, Tile> {
         .lines()
         .enumerate()
         .flat_map(|(r, row)| {
-            row.chars().enumerate().map(move |(c, el)| {
-                let tile = match el {
-                    '.' => Tile::Empty,
-                    '#' => Tile::Wall,
-                    '|' => Tile::Vert,
-                    '-' => Tile::Horz,
-                    'F' => Tile::DownRight,
-                    '7' => Tile::DownLeft,
-                    'L' => Tile::UpRight,
-                    'J' => Tile::UpLeft,
-                    _ => panic!("Unexpected piece: '{}'", el),
-                };
-
-                ((r as i32, c as i32), tile)
+            row.chars().enumerate().filter_map(move |(c, el)| {
+                match el {
+                    '.' => Some(Tile::Empty),
+                    '|' => Some(Tile::Vert),
+                    '-' => Some(Tile::Horz),
+                    'F' => Some(Tile::DownRight),
+                    '7' => Some(Tile::DownLeft),
+                    'L' => Some(Tile::UpRight),
+                    'J' => Some(Tile::UpLeft),
+                    _ => None,
+                }
+                .map(|t| ((r as i32, c as i32), t))
             })
         })
         .collect::<HashMap<_, _>>();
