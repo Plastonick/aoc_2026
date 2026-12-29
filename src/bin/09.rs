@@ -1,3 +1,4 @@
+use std::cmp::PartialEq;
 use std::collections::VecDeque;
 
 advent_of_code::solution!(9);
@@ -19,7 +20,7 @@ impl Board {
     fn set(&mut self, pos: &(i32, i32), tile: Tile) {
         if self.exists(pos) {
             let curr = self.get(pos).unwrap();
-            if curr.is_known() || !matches!(curr, tile) {
+            if curr.is_known() && curr != tile {
                 panic!("Uh oh!")
             }
 
@@ -63,7 +64,7 @@ impl Board {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Tile {
     Empty,
     Wall,
@@ -77,7 +78,7 @@ enum Tile {
 
 impl Tile {
     fn is_known(&self) -> bool {
-        !matches!(self, Tile::Empty)
+        self != &Tile::Empty
     }
 
     fn print_cost(&self) -> usize {
@@ -166,8 +167,8 @@ pub fn part_two(input: &str) -> Option<u64> {
             for i in 0..path.len() - 2 {
                 let (prev, curr, next) = (path[i], path[i + 1], path[i + 2]);
                 let directions = [
-                    (curr.0 - prev.0, curr.1 - prev.1),
-                    (curr.0 - next.0, curr.1 - next.1),
+                    (prev.0 - curr.0, prev.1 - curr.1),
+                    (next.0 - curr.0, next.1 - curr.1),
                 ];
 
                 let sum = DIRECTIONS
@@ -205,7 +206,10 @@ pub fn part_two(input: &str) -> Option<u64> {
             .map(|d| (d.0 + current.0, d.1 + current.1))
             .filter(|&n| n != previous)
             .filter(|&n| !path.contains(&n))
-            .filter(|n| map.exists(n))
+            .filter(|n| {
+                map.get(n)
+                    .is_some_and(|t| t.neighbours().contains(&(current.0 - n.0, current.1 - n.1)))
+            })
             .for_each(|n| {
                 let mut new_path = path.clone();
                 new_path.push(n);
