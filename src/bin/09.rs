@@ -1,5 +1,4 @@
-use std::cmp::PartialEq;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 advent_of_code::solution!(9);
 
@@ -42,6 +41,20 @@ impl Board {
         }
 
         true
+    }
+
+    fn positions(&self) -> impl Iterator<Item = Position> + '_ {
+        self.inner
+            .iter()
+            .enumerate()
+            .flat_map(|(r, row)| (0..row.len()).map(move |c| (r as i32, c as i32)))
+    }
+
+    /// Whether `from` holds a known trace that connects towards `to`.
+    fn points_at(&self, from: Position, to: Position) -> bool {
+        self.get(&from).is_some_and(|tile| {
+            tile.is_known() && tile.neighbours().contains(&(to.0 - from.0, to.1 - from.1))
+        })
     }
 
     fn print_cost(&self) -> usize {
@@ -147,80 +160,69 @@ pub fn part_one(input: &str) -> Option<u64> {
 }
 
 pub fn part_two(input: &str) -> Option<u64> {
-    let mut map = repair(parse_map(input));
+    let map = close_loop(repair(parse_map(input)));
 
-    // need to make a single continuous loop, in theory there should only be one?
-    // just do BFS? Probably fine...
-    // start at (0, 0) and keep going until we're back to (0, 0) again and the path.len == map.len
-
-    let final_map_length = map
-        .inner
-        .iter()
-        .map(|n| n.iter().filter(|t| !matches!(t, Tile::Wall)).count())
-        .sum::<usize>();
-
-    let mut paths: VecDeque<(Vec<Position>, Position, Position)> = VecDeque::new();
-    paths.push_back((Vec::new(), (0, 0), (0, 1)));
-
-    while let Some((path, previous, current)) = paths.pop_front() {
-        if path.len() == final_map_length {
-            for i in 0..path.len() - 2 {
-                let (prev, curr, next) = (path[i], path[i + 1], path[i + 2]);
-                let directions = [
-                    (prev.0 - curr.0, prev.1 - curr.1),
-                    (next.0 - curr.0, next.1 - curr.1),
-                ];
-
-                let sum = DIRECTIONS
-                    .iter()
-                    .filter_map(|(b, d)| {
-                        if directions.contains(d) {
-                            Some(b)
-                        } else {
-                            None
-                        }
-                    })
-                    .sum::<u8>();
-
-                let tile = match sum {
-                    0b0011 => Tile::Vert,
-                    0b0101 => Tile::UpLeft,
-                    0b1001 => Tile::UpRight,
-                    0b0110 => Tile::DownLeft,
-                    0b1010 => Tile::DownRight,
-                    0b1100 => Tile::Horz,
-                    _ => panic!("Unexpected tile type {sum}!"),
-                };
-
-                map.set(&curr, tile);
-            }
-
-            break;
-        }
-
-        // get next possible tiles
-        map.get(&current)
-            .unwrap()
-            .neighbours()
-            .iter()
-            .map(|d| (d.0 + current.0, d.1 + current.1))
-            .filter(|&n| n != previous)
-            .filter(|&n| !path.contains(&n))
-            .filter(|n| {
-                map.get(n)
-                    .is_some_and(|t| t.neighbours().contains(&(current.0 - n.0, current.1 - n.1)))
-            })
-            .for_each(|n| {
-                let mut new_path = path.clone();
-                new_path.push(n);
-
-                paths.push_back((new_path, current, n))
-            });
-    }
-
-    map.print_board();
+    // map.print_board();
 
     Some(map.print_cost() as u64)
+}
+
+/// Deduces the remaining traces, given that they all form one single loop.
+///
+/// Joining two ends of the same chain would close a loop early and strand the
+/// other tiles, so that connection can be ruled out.
+fn close_loop(mut map: Board) -> Board {
+    loop {
+        let (chains, chain_count) = find_chains(&map);
+
+        // Joining two chains affects both far ends, not just the neighbours,
+        // so this sweeps the whole board rather than using a queue.
+        let forced = map
+            .positions()
+            .filter(|pos| map.get(pos) == Some(Tile::Empty))
+            .filter_map(|pos| {
+                // Once there's only one chain left, closing it is the goal
+                let closes_early = |n| chain_count > 1 && chains.get(&pos) == chains.get(&n);
+
+                Some((pos, force_type(&map, pos, closes_early)?))
+            })
+            .collect::<Vec<_>>();
+
+        if forced.is_empty() {
+            return map;
+        }
+
+        forced.iter().for_each(|(pos, tile)| map.set(pos, *tile));
+    }
+}
+
+/// Labels every tile with the chain of connected traces it belongs to, and
+/// counts the chains. A tile with no known connections is its own chain.
+fn find_chains(map: &Board) -> (HashMap<Position, usize>, usize) {
+    let mut chains = HashMap::new();
+    let mut count = 0;
+
+    for start in map.positions() {
+        if map.get(&start) == Some(Tile::Wall) || chains.contains_key(&start) {
+            continue;
+        }
+
+        let mut to_visit = vec![start];
+        while let Some(pos) = to_visit.pop() {
+            if chains.insert(pos, count).is_none() {
+                to_visit.extend(
+                    DIRECTIONS
+                        .iter()
+                        .map(|(_, (dr, dc))| (pos.0 + dr, pos.1 + dc))
+                        .filter(|&n| map.points_at(pos, n) || map.points_at(n, pos)),
+                );
+            }
+        }
+
+        count += 1;
+    }
+
+    (chains, count)
 }
 
 /// Fills in damaged traces until nothing more can be deduced.
@@ -240,7 +242,7 @@ fn repair(mut map: Board) -> Board {
         }
 
         // determine if the tile can be chosen; if it can, set the tile
-        let empty_neighbors = force_type(&map, pos).map_or(vec![], |t| {
+        let empty_neighbors = force_type(&map, pos, |_| false).map_or(vec![], |t| {
             // update the map's inner
             map.set(&pos, t);
             DIRECTIONS
@@ -257,12 +259,18 @@ fn repair(mut map: Board) -> Board {
     map
 }
 
-fn force_type(map: &Board, (row, col): Position) -> Option<Tile> {
+/// `is_blocked` rules out connecting to a damaged neighbour.
+fn force_type(
+    map: &Board,
+    (row, col): Position,
+    is_blocked: impl Fn(Position) -> bool,
+) -> Option<Tile> {
     let (decisive, possible) =
         DIRECTIONS
             .iter()
             .fold((0, 0), |(decisive, possible), (bit, (dr, dc))| {
                 match map.get(&(row + dr, col + dc)).unwrap_or(Tile::Wall) {
+                    Tile::Empty if is_blocked((row + dr, col + dc)) => (decisive, possible),
                     Tile::Empty => (decisive, possible | bit),
                     tile if tile.neighbours().contains(&(-dr, -dc)) => {
                         (decisive | bit, possible | bit)
