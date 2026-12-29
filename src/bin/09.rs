@@ -18,6 +18,11 @@ impl Board {
 
     fn set(&mut self, pos: &(i32, i32), tile: Tile) {
         if self.exists(pos) {
+            let curr = self.get(pos).unwrap();
+            if curr.is_known() || !matches!(curr, tile) {
+                panic!("Uh oh!")
+            }
+
             self.inner[pos.0 as usize][pos.1 as usize] = tile;
         }
     }
@@ -50,6 +55,12 @@ impl Board {
             })
             .sum()
     }
+
+    fn print_board(&self) {
+        for row in self.inner.iter() {
+            println!("{}", row.iter().map(|el| el.as_char()).collect::<String>())
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -78,6 +89,26 @@ impl Tile {
             Tile::UpRight => 11,
             Tile::UpLeft => 13,
             _ => 0,
+        }
+    }
+
+    // F-7#F7
+    // L7|FJ|
+    // FJLJFJ
+    // L7F7L7
+    // FJ|L7|
+    // L-J#LJ
+
+    fn as_char(&self) -> char {
+        match self {
+            Tile::Vert => '|',
+            Tile::Horz => '-',
+            Tile::DownRight => 'F',
+            Tile::DownLeft => '7',
+            Tile::UpRight => 'L',
+            Tile::UpLeft => 'J',
+            Tile::Wall => '#',
+            Tile::Empty => ' ',
         }
     }
 
@@ -115,13 +146,77 @@ pub fn part_one(input: &str) -> Option<u64> {
 }
 
 pub fn part_two(input: &str) -> Option<u64> {
-    let _map = repair(parse_map(input));
+    let mut map = repair(parse_map(input));
 
     // need to make a single continuous loop, in theory there should only be one?
     // just do BFS? Probably fine...
     // start at (0, 0) and keep going until we're back to (0, 0) again and the path.len == map.len
 
-    None
+    let final_map_length = map
+        .inner
+        .iter()
+        .map(|n| n.iter().filter(|t| !matches!(t, Tile::Wall)).count())
+        .sum::<usize>();
+
+    let mut paths: VecDeque<(Vec<Position>, Position, Position)> = VecDeque::new();
+    paths.push_back((Vec::new(), (0, 0), (0, 1)));
+
+    while let Some((path, previous, current)) = paths.pop_front() {
+        if path.len() == final_map_length {
+            for i in 0..path.len() - 2 {
+                let (prev, curr, next) = (path[i], path[i + 1], path[i + 2]);
+                let directions = [
+                    (curr.0 - prev.0, curr.1 - prev.1),
+                    (curr.0 - next.0, curr.1 - next.1),
+                ];
+
+                let sum = DIRECTIONS
+                    .iter()
+                    .filter_map(|(b, d)| {
+                        if directions.contains(d) {
+                            Some(b)
+                        } else {
+                            None
+                        }
+                    })
+                    .sum::<u8>();
+
+                let tile = match sum {
+                    0b0011 => Tile::Vert,
+                    0b0101 => Tile::UpLeft,
+                    0b1001 => Tile::UpRight,
+                    0b0110 => Tile::DownLeft,
+                    0b1010 => Tile::DownRight,
+                    0b1100 => Tile::Horz,
+                    _ => panic!("Unexpected tile type {sum}!"),
+                };
+
+                map.set(&curr, tile);
+            }
+
+            break;
+        }
+
+        // get next possible tiles
+        map.get(&current)
+            .unwrap()
+            .neighbours()
+            .iter()
+            .map(|d| (d.0 + current.0, d.1 + current.1))
+            .filter(|&n| n != previous)
+            .filter(|&n| !path.contains(&n))
+            .filter(|n| map.exists(n))
+            .for_each(|n| {
+                let mut new_path = path.clone();
+                new_path.push(n);
+
+                paths.push_back((new_path, current, n))
+            });
+    }
+
+    map.print_board();
+
+    Some(map.print_cost() as u64)
 }
 
 /// Fills in damaged traces until nothing more can be deduced.
