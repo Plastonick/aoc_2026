@@ -1,6 +1,5 @@
 use pathfinding::prelude::astar;
-use std::collections::{HashMap, HashSet};
-use std::iter::successors;
+use std::collections::HashMap;
 
 advent_of_code::solution!(10);
 
@@ -32,11 +31,7 @@ pub fn part_two(input: &str) -> Option<u64> {
     Some(
         problems
             .into_iter()
-            .map(score3)
-            .map(|x| {
-                println!("score is {}", x);
-                x
-            })
+            .map(broadcast_score)
             .collect::<Vec<_>>()
             .iter()
             .product(),
@@ -78,13 +73,13 @@ fn parse_problems(input: &str) -> Vec<Problem> {
         .collect::<Vec<_>>()
 }
 
-fn score3((map, robots, destinations): Problem) -> u64 {
+fn broadcast_score((map, robots, destinations): Problem) -> u64 {
     let res = astar(
         &robots,
         |p| {
             DIRECTIONS
                 .iter()
-                .map(|d| score2_successors(&map, d, p))
+                .map(|d| apply_direction(&map, d, p))
                 .map(|s| (s, 1))
                 .collect::<Vec<_>>()
         },
@@ -93,51 +88,17 @@ fn score3((map, robots, destinations): Problem) -> u64 {
                 .zip(&destinations)
                 .map(|(r, d)| r.0.abs_diff(d.0) + r.1.abs_diff(d.1))
                 .map(|d| d as u64)
-                .sum::<u64>()
+                .max()
+                .unwrap()
         },
         |x| x.iter().zip(&destinations).all(|(r, d)| r == d),
     )
     .unwrap();
 
-    dbg!(res.0);
-
     res.1
 }
 
-fn score2((map, robots, destinations): Problem) -> u64 {
-    let mut wave = vec![robots];
-    let mut visited: HashSet<Vec<Position>> = HashSet::new();
-    let mut distance = 0;
-
-    while !wave.is_empty() {
-        distance += 1;
-
-        wave = DIRECTIONS
-            .iter()
-            .flat_map(|d| {
-                wave.iter()
-                    .map(|robots| score2_successors(&map, d, robots))
-                    .filter(|robots| !visited.contains(robots))
-                    .collect::<Vec<_>>()
-            })
-            .collect::<Vec<_>>();
-
-        println!("{}", visited.len());
-
-        for n in wave.iter() {
-            if n.iter().all(|r| destinations.contains(r)) {
-                // all robots currently on a destination, stop!
-                break;
-            }
-
-            visited.insert(n.clone());
-        }
-    }
-
-    distance
-}
-
-fn score2_successors(map: &Map, d: &Position, robots: &Robots) -> Vec<(i32, i32)> {
+fn apply_direction(map: &Map, d: &Position, robots: &Robots) -> Vec<(i32, i32)> {
     robots
         .iter()
         .map(|r| {
