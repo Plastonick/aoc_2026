@@ -74,7 +74,7 @@ fn parse_problems(input: &str) -> Vec<Problem> {
 }
 
 fn broadcast_score((map, robots, destinations): Problem) -> u64 {
-    let res = astar(
+    astar(
         &robots,
         |p| {
             DIRECTIONS
@@ -88,13 +88,11 @@ fn broadcast_score((map, robots, destinations): Problem) -> u64 {
                 .zip(&destinations)
                 .map(|(r, d)| (r.0.abs_diff(d.0), r.1.abs_diff(d.1)))
                 .reduce(|x, y| (x.0.max(y.0), x.1.max(y.1)))
-                .map_or(0, |d| (d.0 + d.1) as u64)
+                .map_or(0, |d| d.0 + d.1)
         },
         |x| x.iter().zip(&destinations).all(|(r, d)| r == d),
     )
-    .unwrap();
-
-    res.1
+    .map_or(0, |(_, cost)| cost as u64)
 }
 
 fn apply_direction(map: &Map, d: &Position, robots: &Robots) -> Vec<(i32, i32)> {
