@@ -84,15 +84,11 @@ fn broadcast_score((map, robots, destinations): Problem) -> u64 {
                 .collect::<Vec<_>>()
         },
         |x| {
-            let max_deltas = x
-                .iter()
+            x.iter()
                 .zip(&destinations)
                 .map(|(r, d)| (r.0.abs_diff(d.0), r.1.abs_diff(d.1)))
-                .fold((0, 0), |acc, delta| {
-                    (acc.0.max(delta.0), acc.1.max(delta.1))
-                });
-
-            (max_deltas.0 + max_deltas.1) as u64
+                .reduce(|x, y| (x.0.max(y.0), x.1.max(y.1)))
+                .map_or(0, |d| (d.0 + d.1) as u64)
         },
         |x| x.iter().zip(&destinations).all(|(r, d)| r == d),
     )
