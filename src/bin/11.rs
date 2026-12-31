@@ -258,26 +258,4 @@ mod tests {
             assert_eq!(exp, actual)
         }
     }
-
-    #[test]
-    fn test_reverse_command2() {
-        let expr = Expression {
-            op: Op::Add,
-            value: 3,
-            negate: false,
-        };
-        let condition = Condition::LessThan(5);
-
-        for i in 0..20 {
-            println!(
-                "{} => {}",
-                i,
-                if condition.passes(i) {
-                    expr.evaluate(i)
-                } else {
-                    i
-                }
-            )
-        }
-    }
 }
