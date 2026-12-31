@@ -101,7 +101,7 @@ fn apply_direction(map: &Map, d: &Position, robots: &Robots) -> Vec<(i32, i32)> 
         .map(|r| {
             let new_pos = (r.0 + d.0, r.1 + d.1);
 
-            if contains(&map, &new_pos) {
+            if contains(map, &new_pos) {
                 new_pos
             } else {
                 *r
