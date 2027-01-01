@@ -1,6 +1,4 @@
 use std::cmp::PartialEq;
-use std::collections::HashSet;
-use std::iter;
 
 advent_of_code::solution!(11);
 
@@ -10,13 +8,11 @@ pub fn part_one(input: &str) -> Option<i64> {
     Some(evaluate_commands(&commands, 2026))
 }
 
-pub fn part_two(input: &str) -> Option<usize> {
+pub fn part_two(input: &str) -> Option<i64> {
     let commands = parse(input);
+    let ranges = reverse_commands(&commands, 2026);
 
-    let set = reverse_commands(&commands, 2026);
-    // dbg!(&set);
-
-    Some(set.len())
+    Some(ranges.iter().map(|(min, max)| 1 + max - min).sum::<i64>())
 }
 
 #[derive(Debug, PartialEq)]
@@ -38,6 +34,81 @@ impl Evaluation {
         } else {
             acc
         }
+    }
+
+    fn reverse_value(&self, value: i64) -> Vec<i64> {
+        let original_val = self.expression.reverse(value);
+        let mut values = vec![];
+
+        // could the naively reversed value map to our target value?
+        if self.condition.passes(original_val) {
+            values.push(original_val)
+        }
+
+        // could our target value have failed the condition and so stayed as is?
+        if !self.condition.passes(value) {
+            values.push(value)
+        }
+
+        values
+    }
+
+    fn reverse_range(&self, (min, max): (i64, i64)) -> Vec<(i64, i64)> {
+        let rmin = self.reverse_value(min);
+        let rmax = self.reverse_value(max);
+
+        let (Condition::GreaterThan(comp) | Condition::LessThan(comp)) = self.condition else {
+            return vec![(rmin[0], rmax[0])];
+        };
+
+        // println!("comp: {comp}");
+
+        let rcomp = self.reverse_value(comp);
+
+        let ans = rmin.iter()
+            .flat_map(|min| rmax.iter().map(|max| (*min.min(max), *max.max(min))))
+            .collect::<Vec<_>>();
+
+        ans
+
+        // vec![
+        //     (rmin[0], rcomp[0]),
+        //     (rcomp[0], rmax[0]),
+        // ]
+        // match condition {
+        //     Condition::GreaterThan(comp) => {
+        //         let turning_point = expr.reverse(*comp);
+        //
+        //         //
+        //         if min < turning_point && turning_point < max {
+        //             vec![(min, max)]
+        //         } else {
+        //             vec![(min, max)]
+        //         }
+        //     },
+        //     Condition::LessThan(comp) => vec![],
+        //     Condition::None => vec![(min, max)],
+        // }
+        // let (rmin, rmax) = (self.expression.reverse(min), self.expression.reverse(max));
+        // let (rmin, rmax) = (rmin.min(rmax), rmin.max(rmax));
+        //
+        // match self.condition {
+        //     Condition::GreaterThan(comp) => {
+        //         let turning_point = self.expression.reverse(comp);
+        //         if turning_point > rmax {
+        //             return vec![(rmin, turning_point), (comp, max)];
+        //         }
+        //     }
+        //     Condition::LessThan(comp) => {
+        //         let turning_point = self.expression.reverse(comp);
+        //         if turning_point < rmin {
+        //             return vec![(min, comp), (turning_point, rmax)];
+        //         }
+        //     }
+        //     Condition::None => {}
+        // };
+        //
+        // vec![(rmin, rmax)]
     }
 }
 
@@ -108,32 +179,21 @@ fn evaluate_commands(commands: &[Evaluation], id: i64) -> i64 {
     commands.iter().fold(id, |acc, eval| eval.evaluate(acc))
 }
 
-fn reverse_commands(commands: &[Evaluation], number: i64) -> HashSet<i64> {
+fn reverse_commands(commands: &[Evaluation], number: i64) -> Vec<(i64, i64)> {
     commands
         .iter()
         .rev()
-        .fold(HashSet::from_iter(iter::once(number)), |acc: HashSet<i64>, evaluation| {
-            acc.iter()
-                .flat_map(|num| reverse_command(&evaluation.expression, &evaluation.condition, *num))
-                .collect()
-        })
+        .fold(
+            vec![(number, number)],
+            |acc: Vec<(i64, i64)>, evaluation| {
+                // TODO need to find the minimal union of the ranges
+                acc.iter()
+                    .flat_map(|num| evaluation.reverse_range(*num))
+                    .collect::<Vec<_>>()
+            },
+        )
         .into_iter()
-        .collect::<HashSet<_>>()
-}
-
-fn reverse_command(expr: &Expression, condition: &Condition, number: i64) -> Vec<i64> {
-    let original_val = expr.reverse(number);
-
-    let mut values = vec![];
-    if condition.passes(original_val) {
-        values.push(original_val)
-    }
-
-    if !condition.passes(number) {
-        values.push(number)
-    }
-
-    values
+        .collect::<Vec<_>>()
 }
 
 fn parse_expression(expression: &str) -> Expression {
@@ -232,30 +292,135 @@ mod tests {
     }
 
     #[test]
-    fn test_reverse_command() {
-        let expr = Expression {
-            op: Op::Add,
-            value: 3,
-            negate: false,
+    fn test_reverse_range() {
+        let evaluation = Evaluation {
+            expression: Expression {
+                op: Op::Subtract,
+                value: 3,
+                negate: false,
+            },
+            condition: Condition::GreaterThan(50),
         };
-        let condition = Condition::LessThan(5);
 
         let cases = [
-            (vec![0], 3),
-            (vec![1], 4),
-            (vec![2, 5], 5),
-            (vec![4, 7], 7),
-            (vec![8], 8),
+            (vec![(93, 98)], (90, 95), "entirely above"), // so should get a reverse transformation applied!
+            (vec![(12, 14)], (12, 14), "entirely below"), // so shouldn't get any transformation applied
+            (vec![(41, 66)], (41, 63), "mixed"),
         ];
 
-        for (mut exp, number) in cases {
-            let mut actual = reverse_command(&expr, &condition, number);
+        for (mut exp, range, descr) in cases {
+            let mut actual = evaluation.reverse_range(range);
 
             // ensure consistent ordering
             exp.sort();
             actual.sort();
 
-            assert_eq!(exp, actual)
+            assert_eq!(exp, actual, "{descr}")
+        }
+    }
+
+    #[test]
+    fn test_reverse_range_with_negate() {
+        let evaluation = Evaluation {
+            expression: Expression {
+                op: Op::Add,
+                value: 10,
+                negate: true,
+            },
+            condition: Condition::GreaterThan(50),
+        };
+
+        let cases = [
+            (vec![(-40, -60), (51, 70)], (-60, -40), ""),
+        ];
+
+        for (mut exp, range, descr) in cases {
+            let mut actual = evaluation.reverse_range(range);
+
+            // ensure consistent ordering
+            exp.sort();
+            actual.sort();
+
+            assert_eq!(exp, actual, "{descr}")
+        }
+    }
+
+    fn test_reverse_range_matches_reverse_value_element_wise() {
+        let evaluation = Evaluation {
+            expression: Expression {
+                op: Op::Add,
+                value: 3,
+                negate: false,
+            },
+            condition: Condition::GreaterThan(50),
+        };
+
+        let range = (0, 10);
+        let reversed_range = evaluation.reverse_range(range);
+    }
+
+    #[test]
+    fn cases() {
+        let evaluation = Evaluation {
+            expression: Expression {
+                op: Op::Add,
+                value: 10,
+                negate: true,
+            },
+            condition: Condition::GreaterThan(50),
+        };
+
+        // for i in 0..10 {
+        //     let mapped = evaluation.evaluate(i);
+        //
+        //     println!("{i} => {mapped}");
+        // }
+        //
+        // println!();
+        // println!("and reversed");
+        // println!();
+
+        println!("original => reversed");
+
+        // GREATER THAN case
+        // 0 => 0
+        // 1 => 1
+        // 2 => 2
+        // 3 => 3
+        // 4 => 4
+        // 5 => 5
+        // 6 =>
+        // 7 =>
+        // 8 =>
+        // 9 => 6
+        //
+        // (0..=10) should map to (0..=5) ⋃ (6..=7)
+
+        // LESS THAN case
+        // 0 => -3
+        // 1 => -2
+        // 2 => -1
+        // 3 => 0
+        // 4 => 1
+        // 5 => 2, 5
+        // 6 => 3, 6
+        // 7 => 4, 7
+        // 8 => 8
+        // 9 => 9
+        //
+        // (0..=10) should map to (-3..=10)
+
+        for i in -60..=-40 {
+            let rev = evaluation
+                .reverse_value(i)
+                .iter()
+                .map(|v| format!(", {v}"))
+                .collect::<String>()
+                .chars()
+                .skip(2)
+                .collect::<String>();
+
+            println!("{i} => {rev}");
         }
     }
 }
