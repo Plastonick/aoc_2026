@@ -150,9 +150,34 @@ fn reverse_commands(commands: &[Evaluation], number: i64) -> Vec<(i64, i64)> {
             vec![(number, number)],
             |acc: Vec<(i64, i64)>, evaluation| {
                 // TODO need to find the minimal union of the ranges
-                acc.iter()
+                let mut ranges = acc.iter()
                     .flat_map(|num| evaluation.reverse_range(*num))
-                    .collect::<Vec<_>>()
+                    .collect::<Vec<_>>();
+
+                // sort by their minimum values first
+                ranges.sort_by(|(a, _), (b, _)| a.cmp(b));
+
+                let (mut merged_ranges, last_range) = ranges.into_iter().fold((Vec::new(), None), |(mut ranges, up_to), range| {
+                    let Some(up_to) = up_to else {
+                        return (ranges, Some(range))
+                    };
+
+                    // ranges are inclusive
+                    if up_to.1 + 1 >= range.0 {
+                        // these ranges are contiguous/overlap, so pass them through as a single range
+                        (ranges, Some((up_to.0, range.1)))
+                    } else {
+                        // no overlap, push the last range
+                        ranges.push(up_to);
+
+                        (ranges, Some(range))
+                    }
+                });
+
+                // the last range never gets added, so do that!
+                merged_ranges.extend(last_range);
+
+                merged_ranges
             },
         )
 }
