@@ -54,22 +54,38 @@ impl Evaluation {
     }
 
     fn reverse_range(&self, (min, max): (i64, i64)) -> Vec<(i64, i64)> {
-        let rmin = self.reverse_value(min);
-        let rmax = self.reverse_value(max);
+        // hypothetically, take the two different ranges as fully transformed, and fully not-transformed
+        let as_transformed = (self.expression.reverse(min), self.expression.reverse(max));
+        let as_left = (min, max);
 
-        let (Condition::GreaterThan(comp) | Condition::LessThan(comp)) = self.condition else {
-            return vec![(rmin[0], rmax[0])];
-        };
+        // then trim the ranges based on what should/should not have been transformed
 
-        // println!("comp: {comp}");
+        vec![
+            self.condition.passing_range(as_transformed),
+            self.condition.failing_range(as_left),
+        ]
+        .into_iter()
+        .filter_map(|x| x)
+        .collect()
 
-        let rcomp = self.reverse_value(comp);
-
-        let ans = rmin.iter()
-            .flat_map(|min| rmax.iter().map(|max| (*min.min(max), *max.max(min))))
-            .collect::<Vec<_>>();
-
-        ans
+        //
+        //
+        // let (Condition::GreaterThan(comp) | Condition::LessThan(comp)) = self.condition else {
+        //     return vec![(rmin[0], rmax[0])];
+        // };
+        //
+        // // println!("comp: {comp}");
+        //
+        // let rcomp = self.reverse_value(comp);
+        // let rcompsubone = self.reverse_value(comp - 1);
+        // let rcompplusone = self.reverse_value(comp + 1);
+        //
+        // let ans = rmin
+        //     .iter()
+        //     .flat_map(|min| rmax.iter().map(|max| (*min.min(max), *max.max(min))))
+        //     .collect::<Vec<_>>();
+        //
+        // ans
 
         // vec![
         //     (rmin[0], rcomp[0]),
@@ -153,6 +169,25 @@ impl Condition {
             Condition::LessThan(val) => &acc < val,
             Condition::None => true,
         }
+    }
+
+    fn passing_range(&self, (min, max): (i64, i64)) -> Option<(i64, i64)> {
+        let new_range = match self {
+            Condition::GreaterThan(val) => (min.min(*val), max.min(*val)),
+            Condition::LessThan(val) => (min.max(*val), max.max(*val)),
+            Condition::None => (min, max),
+        };
+
+        if new_range.1 == new_range.0 {
+            None
+        } else {
+            Some(new_range)
+        }
+    }
+
+    fn failing_range(&self, (min, max): (i64, i64)) -> Option<(i64, i64)> {
+        self.passing_range((-max, -min))
+            .map(|(min, max)| (-max, -min))
     }
 }
 
@@ -330,9 +365,7 @@ mod tests {
             condition: Condition::GreaterThan(50),
         };
 
-        let cases = [
-            (vec![(-40, -60), (51, 70)], (-60, -40), ""),
-        ];
+        let cases = [(vec![(-40, -60), (51, 70)], (-60, -40), "")];
 
         for (mut exp, range, descr) in cases {
             let mut actual = evaluation.reverse_range(range);
