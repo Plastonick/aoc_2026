@@ -36,26 +36,11 @@ impl Evaluation {
         }
     }
 
-    fn reverse_value(&self, value: i64) -> Vec<i64> {
-        let original_val = self.expression.reverse(value);
-        let mut values = vec![];
-
-        // could the naively reversed value map to our target value?
-        if self.condition.passes(original_val) {
-            values.push(original_val)
-        }
-
-        // could our target value have failed the condition and so stayed as is?
-        if !self.condition.passes(value) {
-            values.push(value)
-        }
-
-        values
-    }
-
     fn reverse_range(&self, (min, max): (i64, i64)) -> Vec<(i64, i64)> {
         // hypothetically, take the two different ranges as fully transformed, and fully not-transformed
-        let as_transformed = (self.expression.reverse(min), self.expression.reverse(max));
+        let (a, b) = (self.expression.reverse(min), self.expression.reverse(max));
+        // negating flips the range, so put the ends back in order
+        let as_transformed = (a.min(b), a.max(b));
         let as_left = (min, max);
 
         // then trim the ranges based on what should/should not have been transformed
@@ -65,66 +50,8 @@ impl Evaluation {
             self.condition.failing_range(as_left),
         ]
         .into_iter()
-        .filter_map(|x| x)
+        .flatten()
         .collect()
-
-        //
-        //
-        // let (Condition::GreaterThan(comp) | Condition::LessThan(comp)) = self.condition else {
-        //     return vec![(rmin[0], rmax[0])];
-        // };
-        //
-        // // println!("comp: {comp}");
-        //
-        // let rcomp = self.reverse_value(comp);
-        // let rcompsubone = self.reverse_value(comp - 1);
-        // let rcompplusone = self.reverse_value(comp + 1);
-        //
-        // let ans = rmin
-        //     .iter()
-        //     .flat_map(|min| rmax.iter().map(|max| (*min.min(max), *max.max(min))))
-        //     .collect::<Vec<_>>();
-        //
-        // ans
-
-        // vec![
-        //     (rmin[0], rcomp[0]),
-        //     (rcomp[0], rmax[0]),
-        // ]
-        // match condition {
-        //     Condition::GreaterThan(comp) => {
-        //         let turning_point = expr.reverse(*comp);
-        //
-        //         //
-        //         if min < turning_point && turning_point < max {
-        //             vec![(min, max)]
-        //         } else {
-        //             vec![(min, max)]
-        //         }
-        //     },
-        //     Condition::LessThan(comp) => vec![],
-        //     Condition::None => vec![(min, max)],
-        // }
-        // let (rmin, rmax) = (self.expression.reverse(min), self.expression.reverse(max));
-        // let (rmin, rmax) = (rmin.min(rmax), rmin.max(rmax));
-        //
-        // match self.condition {
-        //     Condition::GreaterThan(comp) => {
-        //         let turning_point = self.expression.reverse(comp);
-        //         if turning_point > rmax {
-        //             return vec![(rmin, turning_point), (comp, max)];
-        //         }
-        //     }
-        //     Condition::LessThan(comp) => {
-        //         let turning_point = self.expression.reverse(comp);
-        //         if turning_point < rmin {
-        //             return vec![(min, comp), (turning_point, rmax)];
-        //         }
-        //     }
-        //     Condition::None => {}
-        // };
-        //
-        // vec![(rmin, rmax)]
     }
 }
 
@@ -172,22 +99,23 @@ impl Condition {
     }
 
     fn passing_range(&self, (min, max): (i64, i64)) -> Option<(i64, i64)> {
-        let new_range = match self {
-            Condition::GreaterThan(val) => (min.min(*val), max.min(*val)),
-            Condition::LessThan(val) => (min.max(*val), max.max(*val)),
+        let (min, max) = match self {
+            Condition::GreaterThan(val) => (min.max(val + 1), max),
+            Condition::LessThan(val) => (min, max.min(val - 1)),
             Condition::None => (min, max),
         };
 
-        if new_range.1 == new_range.0 {
-            None
-        } else {
-            Some(new_range)
-        }
+        // min == max is still a range, holding a single value
+        (min <= max).then_some((min, max))
     }
 
-    fn failing_range(&self, (min, max): (i64, i64)) -> Option<(i64, i64)> {
-        self.passing_range((-max, -min))
-            .map(|(min, max)| (-max, -min))
+    fn failing_range(&self, range: (i64, i64)) -> Option<(i64, i64)> {
+        // failing a condition is the same as passing its opposite
+        match self {
+            Condition::GreaterThan(val) => Condition::LessThan(val + 1).passing_range(range),
+            Condition::LessThan(val) => Condition::GreaterThan(val - 1).passing_range(range),
+            Condition::None => None,
+        }
     }
 }
 
@@ -227,8 +155,6 @@ fn reverse_commands(commands: &[Evaluation], number: i64) -> Vec<(i64, i64)> {
                     .collect::<Vec<_>>()
             },
         )
-        .into_iter()
-        .collect::<Vec<_>>()
 }
 
 fn parse_expression(expression: &str) -> Expression {
@@ -326,134 +252,146 @@ mod tests {
         }
     }
 
+    type Range = (i64, i64);
+
+    /// Builds an instruction from puzzle syntax, to keep the cases readable.
+    fn instruction(line: &str) -> Evaluation {
+        parse(line).remove(0)
+    }
+
+    /// Every value covered by the ranges. Comparing values rather than ranges
+    /// means it doesn't matter how they're ordered, split or merged, while
+    /// double counted values still show up as duplicates.
+    fn values_in(ranges: &[Range]) -> Vec<i64> {
+        let mut values = ranges
+            .iter()
+            .flat_map(|&(min, max)| min..=max)
+            .collect::<Vec<_>>();
+        values.sort();
+        values
+    }
+
+    fn assert_reverses(line: &str, range: Range, expected: &[Range]) {
+        let actual = instruction(line).reverse_range(range);
+
+        assert_eq!(
+            values_in(&actual),
+            values_in(expected),
+            "`{line}` reversing {range:?}: got {actual:?}, expected {expected:?}"
+        );
+    }
+
     #[test]
-    fn test_reverse_range() {
-        let evaluation = Evaluation {
-            expression: Expression {
-                op: Op::Subtract,
-                value: 3,
-                negate: false,
-            },
-            condition: Condition::GreaterThan(50),
-        };
+    fn test_reverse_range_without_condition() {
+        // always runs, so the untransformed range should never be included
+        assert_reverses("acc = acc + 3", (5, 8), &[(2, 5)]);
+        assert_reverses("acc = 10 - acc", (5, 8), &[(2, 5)]);
+    }
 
-        let cases = [
-            (vec![(93, 98)], (90, 95), "entirely above"), // so should get a reverse transformation applied!
-            (vec![(12, 14)], (12, 14), "entirely below"), // so shouldn't get any transformation applied
-            (vec![(41, 66)], (41, 63), "mixed"),
-        ];
+    #[test]
+    fn test_reverse_range_single_value() {
+        // part two starts from a range holding just one value
+        assert_reverses("acc = acc + 26", (2026, 2026), &[(2000, 2000)]);
+    }
 
-        for (mut exp, range, descr) in cases {
-            let mut actual = evaluation.reverse_range(range);
+    #[test]
+    fn test_reverse_range_greater_than() {
+        let line = "acc = acc + -3 if acc > 50";
 
-            // ensure consistent ordering
-            exp.sort();
-            actual.sort();
+        // entirely above, so can only have been transformed
+        assert_reverses(line, (90, 95), &[(93, 98)]);
+        // entirely below, so can only have been left alone
+        assert_reverses(line, (12, 14), &[(12, 14)]);
+        // mixed
+        assert_reverses(line, (41, 63), &[(41, 50), (51, 66)]);
+    }
 
-            assert_eq!(exp, actual, "{descr}")
-        }
+    #[test]
+    fn test_reverse_range_less_than() {
+        let line = "acc = acc + 3 if acc < 50";
+
+        // entirely below, so can only have been transformed
+        assert_reverses(line, (12, 14), &[(9, 11)]);
+        // entirely above, so can only have been left alone
+        assert_reverses(line, (90, 95), &[(90, 95)]);
+        // mixed
+        assert_reverses(line, (41, 63), &[(38, 49), (50, 63)]);
+    }
+
+    #[test]
+    fn test_reverse_range_reached_both_ways() {
+        // each target is hit by one value that ran and another that didn't
+        assert_reverses(
+            "acc = acc + -3 if acc > 50",
+            (48, 50),
+            &[(48, 50), (51, 53)],
+        );
+        assert_reverses(
+            "acc = acc + 10 if acc < 50",
+            (50, 52),
+            &[(40, 42), (50, 52)],
+        );
+    }
+
+    #[test]
+    fn test_reverse_range_unreachable() {
+        // the instruction jumps over these values, so nothing can produce them
+        assert_reverses("acc = acc + 3 if acc > 50", (51, 53), &[]);
+        assert_reverses("acc = acc + -3 if acc < 50", (47, 49), &[]);
+    }
+
+    #[test]
+    fn test_reverse_range_excludes_the_threshold() {
+        // 50 itself is neither > 50 nor < 50, so it's always left alone
+        assert_reverses("acc = acc + 1 if acc > 50", (50, 51), &[(50, 50)]);
+        assert_reverses("acc = acc + -1 if acc < 50", (49, 50), &[(50, 50)]);
     }
 
     #[test]
     fn test_reverse_range_with_negate() {
-        let evaluation = Evaluation {
-            expression: Expression {
-                op: Op::Add,
-                value: 10,
-                negate: true,
-            },
-            condition: Condition::GreaterThan(50),
-        };
-
-        let cases = [(vec![(-40, -60), (51, 70)], (-60, -40), "")];
-
-        for (mut exp, range, descr) in cases {
-            let mut actual = evaluation.reverse_range(range);
-
-            // ensure consistent ordering
-            exp.sort();
-            actual.sort();
-
-            assert_eq!(exp, actual, "{descr}")
-        }
-    }
-
-    fn test_reverse_range_matches_reverse_value_element_wise() {
-        let evaluation = Evaluation {
-            expression: Expression {
-                op: Op::Add,
-                value: 3,
-                negate: false,
-            },
-            condition: Condition::GreaterThan(50),
-        };
-
-        let range = (0, 10);
-        let reversed_range = evaluation.reverse_range(range);
+        // negating swaps the ends of the range, on top of the trimming
+        assert_reverses(
+            "acc = 10 - acc if acc > 50",
+            (-60, -40),
+            &[(-60, -40), (51, 70)],
+        );
+        assert_reverses(
+            "acc = 100 - acc if acc < 30",
+            (60, 80),
+            &[(20, 29), (60, 80)],
+        );
     }
 
     #[test]
-    fn cases() {
-        let evaluation = Evaluation {
-            expression: Expression {
-                op: Op::Add,
-                value: 10,
-                negate: true,
-            },
-            condition: Condition::GreaterThan(50),
-        };
+    fn test_reverse_range_matches_evaluating_every_value() {
+        let lines = [
+            "acc = acc + 7",
+            "acc = 7 - acc",
+            "acc = acc + 7 if acc > 5",
+            "acc = acc + 7 if acc < 5",
+            "acc = acc + -7 if acc > 5",
+            "acc = acc + -7 if acc < 5",
+            "acc = 7 - acc if acc > 5",
+            "acc = 7 - acc if acc < 5",
+        ];
 
-        // for i in 0..10 {
-        //     let mapped = evaluation.evaluate(i);
-        //
-        //     println!("{i} => {mapped}");
-        // }
-        //
-        // println!();
-        // println!("and reversed");
-        // println!();
+        for line in lines {
+            let evaluation = instruction(line);
 
-        println!("original => reversed");
+            for (min, max) in (-20..=20).flat_map(|min| (min..=20).map(move |max| (min, max))) {
+                // wide enough to hold anything that could land in the range
+                let expected = (-50..=50)
+                    .filter(|&value| (min..=max).contains(&evaluation.evaluate(value)))
+                    .collect::<Vec<_>>();
+                let actual = evaluation.reverse_range((min, max));
 
-        // GREATER THAN case
-        // 0 => 0
-        // 1 => 1
-        // 2 => 2
-        // 3 => 3
-        // 4 => 4
-        // 5 => 5
-        // 6 =>
-        // 7 =>
-        // 8 =>
-        // 9 => 6
-        //
-        // (0..=10) should map to (0..=5) ⋃ (6..=7)
-
-        // LESS THAN case
-        // 0 => -3
-        // 1 => -2
-        // 2 => -1
-        // 3 => 0
-        // 4 => 1
-        // 5 => 2, 5
-        // 6 => 3, 6
-        // 7 => 4, 7
-        // 8 => 8
-        // 9 => 9
-        //
-        // (0..=10) should map to (-3..=10)
-
-        for i in -60..=-40 {
-            let rev = evaluation
-                .reverse_value(i)
-                .iter()
-                .map(|v| format!(", {v}"))
-                .collect::<String>()
-                .chars()
-                .skip(2)
-                .collect::<String>();
-
-            println!("{i} => {rev}");
+                assert_eq!(
+                    values_in(&actual),
+                    expected,
+                    "`{line}` reversing {:?}: got {actual:?}",
+                    (min, max)
+                );
+            }
         }
     }
 }
